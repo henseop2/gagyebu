@@ -50,6 +50,19 @@ h2 .sbtn{font-size:14px;font-weight:500}
 .bar{display:grid;grid-template-columns:8em minmax(0,1fr) auto;gap:10px;align-items:center;font-size:15px}
 .bar{width:100%;background:none;border:0;font:inherit;color:inherit;text-align:left;padding:4px 0;cursor:pointer;border-radius:8px}.bar>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar.sel{background:var(--card);outline:2px solid var(--or);outline-offset:2px}
 .catchip{display:inline-flex;align-items:center;gap:6px;background:var(--ink);color:var(--bg);border:0;border-radius:20px;padding:6px 14px;font:inherit;font-size:14px;min-height:38px;cursor:pointer;margin-bottom:10px}
+.row .ck{width:40px;height:40px;border-radius:12px;border:2px solid var(--line);display:grid;place-items:center;flex:none;font-size:20px;color:transparent;background:var(--bg)}
+.row.on{background:light-dark(#eef7fd,#132a44)}.row.on .ck{background:var(--sky);border-color:var(--sky);color:#fff}
+.selbar{position:fixed;left:0;right:0;bottom:0;background:var(--ink);color:var(--bg);padding:12px max(4vw,14px) calc(12px + env(safe-area-inset-bottom));z-index:9;display:none;box-shadow:0 -6px 20px rgba(0,0,0,.2)}
+.selbar.show{display:block}
+.selbar .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;font-weight:700}
+.selbar .btns{display:flex;gap:8px;flex-wrap:wrap}
+.selbar button{border:0;border-radius:12px;min-height:44px;padding:0 14px;font:inherit;font-size:15px;cursor:pointer;background:rgba(255,255,255,.14);color:inherit}
+.selbar button.danger{background:#d6402b;color:#fff}
+.selbar button:disabled{opacity:.4}
+body.selmode .fab{display:none}
+body.selmode #toast{bottom:150px!important}
+body.selmode{padding-bottom:170px}
+.dsel{font-size:13px;margin-left:8px}
 .auto{font-size:11px;color:var(--in);margin-left:4px}
 .bar .t{height:12px;background:var(--card);border-radius:6px;overflow:hidden}.bar .t i{display:block;height:100%;background:var(--sky);border-radius:6px}
 .bar:first-child .t i{background:var(--or)}
@@ -330,11 +343,12 @@ details.adv{margin-top:14px}details.adv summary{cursor:pointer;color:var(--sub);
   <h2>내역 <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="sbtn" id="xlBtn">📊 엑셀</button><button class="sbtn" id="impBtn">📷 캡쳐</button><button class="sbtn" id="pasteBtn">📋 붙여넣기</button></span></h2>
   <input type="file" id="impFile" accept="image/*" multiple hidden>
   <input type="file" id="xlFile" accept=".xlsx,.xls,.csv,.html,.htm,text/html,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden>
-  <p class="note" style="margin:-6px 0 12px">카드사·은행에서 받은 엑셀·HTML 파일, 카드 앱 캡쳐, 결제 문자나 명세서 메일 내용 붙여넣기로 한 번에 가져올 수 있어요.</p>
+  <p class="note" style="margin:-6px 0 12px">카드사·은행에서 받은 엑셀·HTML 파일, 카드 앱 캡쳐, 결제 문자나 명세서 메일 내용 붙여넣기로 한 번에 가져올 수 있어요. <button class="linkbtn" id="batchBtn" style="font-size:13px">최근 가져오기 보기·되돌리기</button></p>
   <div id="catChip"></div>
   <div class="tools">
     <input id="q" type="search" placeholder="메모·카테고리·결제수단 검색" aria-label="검색">
     <div class="seg" id="filt"><button data-f="all" class="on">전체</button><button data-f="out">지출</button><button data-f="in">수입</button></div>
+    <button class="sbtn" id="selBtn" style="min-height:44px">☑ 선택</button>
   </div>
   <div id="list"></div>
 </div></section>
@@ -405,6 +419,28 @@ details.adv{margin-top:14px}details.adv summary{cursor:pointer;color:var(--sub);
   <div class="scroll" style="max-height:340px;overflow-y:auto"><table class="sch" id="dSch"></table></div>
   <div class="acts"><button class="btn del" id="dDel">삭제</button><button class="btn ghost" data-close>닫기</button><button class="btn" id="dEdit">수정</button></div>
 </div></div>
+
+<!-- 선택 막대 -->
+<div class="selbar" id="selbar" role="region" aria-label="선택한 내역">
+  <div class="top"><span id="selCnt">0건 선택됨</span><span style="display:flex;gap:6px"><button id="selAll">이 화면 전체</button><button id="selDone">완료</button></span></div>
+  <div class="btns"><button id="selCat">🏷 카테고리</button><button id="selMeth">💳 결제수단</button><button id="selDel" class="danger">🗑 삭제</button></div>
+</div>
+<!-- 한꺼번에 바꾸기 -->
+<div class="sheet" id="bulksheet" role="dialog" aria-modal="true" aria-labelledby="bulkTitle"><div class="panel">
+  <h2 id="bulkTitle">카테고리 바꾸기</h2>
+  <p class="note" id="bulkSub" style="margin-top:-6px"></p>
+  <div id="bulkBody"></div>
+  <div class="acts"><button class="btn ghost" data-close>취소</button></div>
+</div></div>
+
+<!-- 최근 가져오기 -->
+<div class="sheet" id="bxsheet" role="dialog" aria-modal="true" aria-labelledby="bxTitle"><div class="panel">
+  <h2 id="bxTitle">최근 가져오기</h2>
+  <p class="note" style="margin-top:-6px">엑셀·캡쳐·붙여넣기로 한 번에 저장한 묶음이에요. 연도가 잘못 들어갔으면 연도를 옮기고, 잘못 가져왔으면 통째로 되돌릴 수 있어요.</p>
+  <div id="bxList"></div>
+  <div class="acts"><button class="btn ghost" data-close>닫기</button></div>
+</div></div>
+<div id="toast" role="status" style="position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;font-size:15px;z-index:20;display:none;max-width:90vw;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.25)"></div>
 
 <!-- 붙여넣기 가져오기 -->
 <div class="sheet" id="tsheet" role="dialog" aria-modal="true" aria-labelledby="tTitle"><div class="panel">
@@ -626,14 +662,16 @@ function render(){
   else $('catChip').innerHTML='';
   if(q){const s=q.toLowerCase();rows=rows.filter(e=>[e.memo,e.category,e.method].join(' ').toLowerCase().includes(s))}
   rows.sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.createdAt||0)-(a.createdAt||0));
-  if(!rows.length){$('list').innerHTML=`<p class="empty">${q?'검색 결과가 없어요.':'+ 버튼이나 캡쳐로 내역을 추가해 보세요.'}</p>`;return}
+  shownIds=rows.map(e=>e.id);
+  if(!rows.length){$('list').innerHTML=`<p class="empty">${q?'검색 결과가 없어요.':'+ 버튼이나 캡쳐로 내역을 추가해 보세요.'}</p>`;updSel();return}
   let html='',cur='';const W='일월화수목금토';
   rows.forEach(e=>{
     if(e.date!==cur){cur=e.date;const d=new Date(cur+'T00:00');const tot=sumOf(rows.filter(r=>r.date===cur),'out');
-      html+=`<div class="day"><span>${d.getMonth()+1}월 ${d.getDate()}일 (${W[d.getDay()]})</span><span class="num">${tot?'−'+won(tot):''}</span></div>`}
+      html+=`<div class="day"><span>${d.getMonth()+1}월 ${d.getDate()}일 (${W[d.getDay()]})${selMode?`<button class="linkbtn dsel" data-d="${cur}">이 날 전체</button>`:''}</span><span class="num">${tot?'−'+won(tot):''}</span></div>`}
     const isIn=e.type==='in';const meta=[e.category,e.method,e.recur?'고정':nameOf(e.by)].filter(Boolean).map(esc).join(' · ');
-    html+=`<button class="row" data-id="${esc(e.id)}"><span class="c">${esc(String(e.category||'').slice(0,2))}</span><span class="m"><b>${esc(e.memo||e.category)}</b><small>${meta}</small></span><span class="a num ${isIn?'inc':''}">${isIn?'+':'−'}${won(+e.amount||0)}</span></button>`});
+    html+=`<button class="row${selMode&&selSet.has(e.id)?' on':''}" data-id="${esc(e.id)}"${selMode?` aria-pressed="${selSet.has(e.id)}"`:''}>${selMode?'<span class="ck">✓</span>':`<span class="c">${esc(String(e.category||'').slice(0,2))}</span>`}<span class="m"><b>${esc(e.memo||e.category)}</b><small>${meta}</small></span><span class="a num ${isIn?'inc':''}">${isIn?'+':'−'}${won(+e.amount||0)}</span></button>`});
   $('list').innerHTML=html;
+  updSel();
 }
 async function loadNames(){
   if(!user)return;const ids=[...new Set(entries.map(e=>e.by).filter(Boolean))].filter(i=>i!==me&&!names[i]);
@@ -781,7 +819,7 @@ let found=[];
 $('impBtn').onclick=()=>{if(!sample){showBanner('캡쳐 정리를 쓰려면 Firebase AI Logic을 켜 주세요 (README 3단계 ③).');return}$('impFile').click()};
 $('impFile').onchange=async e=>{
   const files=[...e.target.files].slice(0,5);e.target.value='';if(!files.length)return;
-  found=[];$('iTitle').textContent='캡쳐에서 찾은 내역';$('impSave').disabled=true;$('impList').innerHTML='<p class="spin">캡쳐를 읽는 중이에요… (10~30초)</p>';openS('isheet');
+  found=[];impKind='capture';$('iTitle').textContent='캡쳐에서 찾은 내역';$('impSave').disabled=true;$('impList').innerHTML='<p class="spin">캡쳐를 읽는 중이에요… (10~30초)</p>';openS('isheet');
   const yr=new Date().getFullYear();
   const prompt=`첨부 이미지는 한국 카드사·은행 앱의 이용내역 캡쳐입니다. 보이는 거래를 모두 뽑아 JSON 배열 하나로만 답하세요. 다른 말은 쓰지 마세요.
 형식: [{"date":"YYYY-MM-DD","merchant":"가맹점 또는 내용","amount":숫자(원, 양수),"type":"out" 또는 "in","category":"아래 목록 중 하나"}]
@@ -822,10 +860,13 @@ function updImp(){const n=found.filter(x=>x.on).length;$('impSave').disabled=!n;
 $('impList').onchange=e=>{const t=e.target;if(t.dataset.i!=null)found[t.dataset.i].on=t.checked;if(t.dataset.s!=null)found[t.dataset.s].category=t.value;if(t.dataset.m!=null)found[t.dataset.m].method=t.value;updImp()};
 $('impSave').onclick=async()=>{
   const sel=found.filter(x=>x.on);$('impSave').disabled=true;$('impSave').textContent='저장 중…';
+  const batch=newId('b'),src=impKind||'capture';
   learn(sel.filter(x=>x.memo).map(x=>[x.memo,x.category]));
-  let k=0;for(const x of sel){k++;if(sel.length>10)$('impSave').textContent=`저장 중… ${k}/${sel.length}`;await S.put('entries',newId('e'),{type:x.type,amount:x.amount,category:x.category,method:x.method,memo:x.memo,date:x.date,by:me||'',createdAt:Date.now(),src:'capture'}).catch(()=>{});
+  let k=0;for(const x of sel){k++;if(sel.length>10)$('impSave').textContent=`저장 중… ${k}/${sel.length}`;await S.put('entries',newId('e'),{type:x.type,amount:x.amount,category:x.category,method:x.method,memo:x.memo,date:x.date,by:me||'',createdAt:Date.now(),src,batch}).catch(()=>{});
     if(db)await new Promise(r=>setTimeout(r,120))}
   if(sel[0])ym=sel[0].date.slice(0,7);closeAll();render();
+  if(sel.length){const ms=[...new Set(sel.map(x=>x.date.slice(0,7)))].sort();
+    toast(`${sel.length}건 저장했어요 · ${ms.map(m=>m.slice(0,4)+'년 '+(+m.slice(5))+'월').join(', ')}`)}
 };
 
 // ---------- 대출 현황 ----------
@@ -1463,7 +1504,7 @@ async function readSheetFile(file){
   return XLSX.read(buf,{type:'array',cellDates:false,raw:false});
 }
 async function importSheet(file){
-  found=[];$('impSave').disabled=true;$('iTitle').textContent='엑셀에서 찾은 내역';
+  found=[];impKind='excel';$('impSave').disabled=true;$('iTitle').textContent='엑셀에서 찾은 내역';
   $('impList').innerHTML='<p class="spin">파일을 읽는 중이에요…</p>';openS('isheet');
   let wb;
   try{wb=await readSheetFile(file)}catch(e){
@@ -1497,6 +1538,112 @@ async function importSheet(file){
   drawImp();
 }
 
+
+
+// ---------- 여러 개 선택해서 삭제·바꾸기 ----------
+let selMode=false,shownIds=[],selDelArm=false,selBusy=false;
+const selSet=new Set();
+function updSel(){
+  if(!selMode)return;
+  for(const id of [...selSet])if(!entries.some(e=>e.id===id&&!e.hidden))selSet.delete(id);
+  const n=selSet.size;$('selCnt').textContent=n+'건 선택됨';
+  ['selCat','selMeth','selDel'].forEach(id=>$(id).disabled=!n||selBusy);
+  if(!selDelArm)$('selDel').textContent='🗑 삭제';
+  const all=shownIds.length&&shownIds.every(id=>selSet.has(id));$('selAll').textContent=all?'모두 해제':'이 화면 전체';
+}
+function setSelMode(on){
+  selMode=on;selSet.clear();selDelArm=false;
+  document.body.classList.toggle('selmode',on);$('selbar').classList.toggle('show',on);
+  $('selBtn').textContent=on?'선택 끝내기':'☑ 선택';render();
+}
+$('selBtn').onclick=()=>setSelMode(!selMode);
+$('selDone').onclick=()=>setSelMode(false);
+$('selAll').onclick=()=>{const all=shownIds.every(id=>selSet.has(id));shownIds.forEach(id=>all?selSet.delete(id):selSet.add(id));render()};
+async function bulkWrite(fn,label){
+  selBusy=true;updSel();const ids=[...selSet];let k=0;
+  for(const id of ids){const e=entries.find(x=>x.id===id);if(!e)continue;k++;$('selCnt').textContent=`${label}… ${k}/${ids.length}`;
+    await fn(e).catch(()=>{});if(db)await new Promise(r=>setTimeout(r,120))}
+  selBusy=false;return k;
+}
+$('selDel').onclick=async()=>{
+  if(!selSet.size||selBusy)return;
+  if(!selDelArm){selDelArm=true;$('selDel').textContent=`한 번 더 누르면 ${selSet.size}건 삭제`;return}
+  selDelArm=false;
+  const n=await bulkWrite(e=>{if(e.recur){const d={...e,hidden:true};delete d.id;return S.put('entries',e.id,d)}return S.del('entries',e.id)},'삭제 중');
+  selSet.clear();render();toast(`${n}건을 삭제했어요`);
+};
+let bulkKind='cat';
+function openBulk(kind){
+  if(!selSet.size)return;bulkKind=kind;selDelArm=false;
+  const sel=entries.filter(e=>selSet.has(e.id)),nOut=sel.filter(e=>e.type!=='in').length,nIn=sel.length-nOut;
+  $('bulkTitle').textContent=kind==='cat'?'카테고리 바꾸기':'결제수단 바꾸기';
+  $('bulkSub').textContent=`선택한 ${sel.length}건`+(kind==='cat'&&nOut&&nIn?` (지출 ${nOut}건은 지출 카테고리로, 수입 ${nIn}건은 수입 카테고리로 바꿀 수 있어요)`:'');
+  const chips=(list,t)=>`<div class="chips" style="margin-bottom:12px">${list.map(c=>`<button type="button" data-v="${esc(c)}" data-t="${t}">${esc(c)}</button>`).join('')}</div>`;
+  $('bulkBody').innerHTML=kind==='cat'?(nOut?'<span class="lbl">지출 카테고리</span>'+chips(cats('out'),'out'):'')+(nIn?'<span class="lbl">수입 카테고리</span>'+chips(cats('in'),'in'):''):chips(meths(),'');
+  openS('bulksheet');
+}
+$('selCat').onclick=()=>openBulk('cat');
+$('selMeth').onclick=()=>openBulk('meth');
+$('bulkBody').onclick=async e=>{
+  const b=e.target.closest('[data-v]');if(!b||selBusy)return;const v=b.dataset.v,t=b.dataset.t;
+  $('bulksheet').classList.remove('open');
+  const keep=new Set(selSet);
+  if(bulkKind==='cat'){
+    for(const id of [...selSet]){const x=entries.find(y=>y.id===id);if(!x||(t==='in')!==(x.type==='in'))selSet.delete(id)}
+    const pairs=entries.filter(x=>selSet.has(x.id)&&x.memo).map(x=>[x.memo,v]);
+    const n=await bulkWrite(x=>{const d={...x,category:v};delete d.id;return S.put('entries',x.id,d)},'바꾸는 중');
+    learn(pairs);toast(`${n}건을 '${v}'(으)로 바꿨어요`);
+  }else{
+    const n=await bulkWrite(x=>{const d={...x,method:v};delete d.id;return S.put('entries',x.id,d)},'바꾸는 중');
+    toast(`${n}건을 '${v}'(으)로 바꿨어요`);
+  }
+  selSet.clear();keep.forEach(id=>selSet.add(id));render();
+};
+// ---------- 연도 보정 · 저장 안내 · 최근 가져오기 ----------
+function fixYear(d){const y=new Date().getFullYear(),md=d.slice(4);let n=y+md;if(n>today())n=(y-1)+md;return n}
+let toastT=null;
+function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>el.style.display='none',4000)}
+let impKind='capture';
+function importBatches(){
+  const imp=entries.filter(e=>e.batch||['capture','excel','paste'].includes(e.src)).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+  const groups=[];let g=null;
+  for(const e of imp){
+    const key=e.batch||null;
+    // 예전 기록(묶음 번호 없음)은 1분 안에 연달아 저장된 것끼리 한 묶음
+    if(g&&((key&&g.key===key)||(!key&&!g.key&&(e.createdAt||0)-g.last<60000&&g.by===(e.by||''))))g.items.push(e);
+    else{g={key,items:[e],by:e.by||''};groups.push(g)}
+    g.last=e.createdAt||0;
+  }
+  return groups.reverse().slice(0,15);
+}
+const KIND={capture:'캡쳐',excel:'엑셀',paste:'붙여넣기'};
+let bxArm=null,bxBusy=false;
+function drawBatches(){
+  const gs=importBatches();
+  $('bxList').innerHTML=gs.length?gs.map((g,i)=>{
+    const ds=g.items.map(e=>e.date).sort(),sum=g.items.filter(e=>e.type!=='in').reduce((s,e)=>s+(+e.amount||0),0);
+    const at=new Date(g.items[0].createdAt||0);
+    return `<div class="pay" style="flex-wrap:wrap"><span class="m">${esc(KIND[g.items[0].src]||'가져오기')} ${g.items.length}건 <span class="sub">· ${at.getMonth()+1}/${at.getDate()} ${pad(at.getHours())}:${pad(at.getMinutes())}에 저장</span>
+      <small>거래 날짜 ${esc(ymd(ds[0]))} ~ ${esc(ymd(ds[ds.length-1]))} · 지출 ${won(sum)}</small></span>
+      <span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="sbtn" data-bx="${i}" data-act="-1">연도 −1</button><button class="sbtn" data-bx="${i}" data-act="1">연도 +1</button><button class="sbtn" data-bx="${i}" data-act="del" style="color:#d6402b">${bxArm===i?'한 번 더 누르면 삭제':'되돌리기(삭제)'}</button></span></div>`}).join('')
+    :'<p class="empty" style="padding:8px 0;text-align:left">아직 한 번에 가져온 기록이 없어요.</p>';
+}
+$('batchBtn').onclick=()=>{bxArm=null;drawBatches();openS('bxsheet')};
+$('bxList').onclick=async e=>{
+  const b=e.target.closest('[data-bx]');if(!b||bxBusy)return;
+  const g=importBatches()[+b.dataset.bx];if(!g)return;const act=b.dataset.act;
+  if(act==='del'&&bxArm!==+b.dataset.bx){bxArm=+b.dataset.bx;drawBatches();return}
+  bxBusy=true;b.textContent='처리 중…';
+  for(const x of g.items){
+    if(act==='del')await S.del('entries',x.id).catch(()=>{});
+    else{const y=+x.date.slice(0,4)+(+act);const d={...x,date:y+x.date.slice(4)};delete d.id;await S.put('entries',x.id,d).catch(()=>{})}
+    if(db)await new Promise(r=>setTimeout(r,120));
+  }
+  bxBusy=false;bxArm=null;
+  if(act!=='del'){const y=+g.items[0].date.slice(0,4)+(+act);ym=y+g.items[0].date.slice(4,7);toast(`${g.items.length}건을 ${y}년으로 옮겼어요`)}
+  else toast(`${g.items.length}건을 삭제했어요`);
+  render();drawBatches();
+};
 // ---------- 붙여넣기 가져오기 (결제 문자 · 보안메일 명세서 내용) ----------
 function markDups(){
   const cnt={};live().forEach(e=>{const k=e.date+'|'+(+e.amount);cnt[k]=(cnt[k]||0)+1});
@@ -1549,7 +1696,7 @@ $('tGo').onclick=async()=>{
     if(!arr.length)arr=parseSms(text);
     if(!arr.length){$('tNote').textContent='내용을 정리하지 못했어요. AI 정리를 쓰려면 Gemini(AI Logic) 설정이 필요해요.';return}
   }
-  found=[];$('iTitle').textContent='붙여넣은 내용에서 찾은 내역';$('impSave').disabled=true;
+  found=[];impKind='paste';$('iTitle').textContent='붙여넣은 내용에서 찾은 내역';$('impSave').disabled=true;
   $('tsheet').classList.remove('open');openS('isheet');
   if(useAI&&sample){
     $('impList').innerHTML='<p class="spin">내용을 정리하는 중이에요… (10~30초)</p>';
@@ -1587,6 +1734,8 @@ ${piece}`;
     if(!arr.length&&lastErr){$('impList').innerHTML=`<p class="spin">내용을 정리하지 못했어요. ${window.aiErrText?window.aiErrText(lastErr):(lastErr?.code==='rate_limited'?'잠시 후 다시 시도해 주세요.':'잠시 후 다시 시도해 주세요.')}</p>`;return}
     if(lastErr&&got.length)showBanner('일부 내용은 정리하지 못했어요. 빠진 거래가 있으면 그 부분만 다시 붙여 넣어 주세요.');
   }
+  // 붙여 넣은 글에 그 연도가 적혀 있지 않으면 AI가 추측한 연도 대신 올해(미래면 작년)로
+  arr.forEach(x=>{const d=String(x?.date||'');if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&!text.includes(d.slice(0,4))){x.date=fixYear(d)}});
   found=toFound(arr,meths().includes('카드')?'카드':meths()[0]);
   markDups();
   $('iTitle').textContent=`붙여넣은 내용에서 찾은 내역 ${found.length}건`;
@@ -1598,7 +1747,12 @@ $('impAll').onclick=()=>{const on=!found.every(x=>x.on);found.forEach(x=>x.on=on
 
 // ---------- 기타 이벤트 ----------
 $('fab').onclick=()=>openEntry();
-$('list').onclick=e=>{const r=e.target.closest('.row');if(r){const it=entries.find(x=>x.id===r.dataset.id);if(it)openEntry(it)}};
+$('list').onclick=e=>{
+  const ds=e.target.closest('.dsel');
+  if(ds){const day=ds.dataset.d,ids=shownIds.filter(id=>entries.find(x=>x.id===id)?.date===day);const all=ids.every(id=>selSet.has(id));ids.forEach(id=>all?selSet.delete(id):selSet.add(id));render();return}
+  const r=e.target.closest('.row');if(!r)return;
+  if(selMode){const id=r.dataset.id;selSet.has(id)?selSet.delete(id):selSet.add(id);r.classList.toggle('on',selSet.has(id));r.setAttribute('aria-pressed',selSet.has(id));updSel();return}
+  const it=entries.find(x=>x.id===r.dataset.id);if(it)openEntry(it)};
 $('bars').onclick=e=>{const b=e.target.closest('.bar');if(!b)return;catSel=catSel===b.dataset.cat?'':b.dataset.cat;render();if(catSel)$('catChip').scrollIntoView({behavior:'smooth',block:'start'})};
 $('catChip').onclick=e=>{if(e.target.closest('#catX')){catSel='';render()}};
 $('trend').onclick=e=>{const b=e.target.closest('.tcol');if(b){ym=b.dataset.m;render()}};
