@@ -1554,7 +1554,13 @@ $('tGo').onclick=async()=>{
   if(useAI&&sample){
     $('impList').innerHTML='<p class="spin">내용을 정리하는 중이에요… (10~30초)</p>';
     const yr=new Date().getFullYear();
-    const prompt=`아래는 한국 카드사·은행의 결제 문자, 알림, 또는 카드 이용대금명세서 내용을 복사한 글입니다. 실제 결제·입출금 거래만 뽑아 JSON 배열 하나로만 답하세요. 다른 말은 쓰지 마세요.
+    // 숫자가 들어 있는 줄만 남겨 글을 짧게 (안내문·광고 문구 빼기)
+    const lines=text.split(/\r?\n/).map(l=>l.replace(/[ \t]+/g,' ').trim()).filter(l=>l&&/\d/.test(l)&&l.length<300);
+    const pieces=[];let cur='';
+    for(const l of lines){if((cur+l).length>4000&&cur){pieces.push(cur);cur=''}cur+=l+'\n'}
+    if(cur)pieces.push(cur);
+    if(!pieces.length)pieces.push(text.slice(0,4000));
+    const mk=piece=>`아래는 한국 카드사·은행의 결제 문자, 알림, 또는 카드 이용대금명세서 내용을 복사한 글입니다. 실제 결제·입출금 거래만 뽑아 JSON 배열 하나로만 답하세요. 다른 말은 쓰지 마세요.
 형식: [{"date":"YYYY-MM-DD","merchant":"가맹점 또는 내용","amount":숫자(원, 양수),"type":"out" 또는 "in","category":"아래 목록 중 하나","method":"카드" 또는 "계좌이체" 또는 "현금"}]
 규칙:
 - 이용일(결제한 날)을 date로 쓰세요. 결제예정일·청구일이 아니에요.
@@ -1568,13 +1574,18 @@ $('tGo').onclick=async()=>{
 - 거래가 하나도 없으면 [] 로 답하세요.
 
 ---복사한 내용---
-${text.slice(0,30000)}`;
-    try{
-      const v=await sample.json(prompt,{modelTier:'default'});
-      arr=Array.isArray(v)?v:(Array.isArray(v?.items)?v.items:[]);
-    }catch(err){
-      if(!arr.length){$('impList').innerHTML=`<p class="spin">내용을 정리하지 못했어요. ${window.aiErrText?window.aiErrText(err):''}</p>`;return}
+${piece}`;
+    const got=[];let lastErr=null;
+    for(let i=0;i<pieces.length&&i<12;i++){
+      if(pieces.length>1)$('impList').innerHTML=`<p class="spin">내용을 정리하는 중이에요… ${i+1} / ${Math.min(pieces.length,12)}</p>`;
+      try{
+        const v=await sample.json(mk(pieces[i]),{modelTier:'quick',fast:true});
+        got.push(...(Array.isArray(v)?v:(Array.isArray(v?.items)?v.items:[])));
+      }catch(err){lastErr=err;if(err?.code==='rate_limited')break}
     }
+    if(got.length)arr=got;
+    if(!arr.length&&lastErr){$('impList').innerHTML=`<p class="spin">내용을 정리하지 못했어요. ${window.aiErrText?window.aiErrText(lastErr):(lastErr?.code==='rate_limited'?'잠시 후 다시 시도해 주세요.':'잠시 후 다시 시도해 주세요.')}</p>`;return}
+    if(lastErr&&got.length)showBanner('일부 내용은 정리하지 못했어요. 빠진 거래가 있으면 그 부분만 다시 붙여 넣어 주세요.');
   }
   found=toFound(arr,meths().includes('카드')?'카드':meths()[0]);
   markDups();
@@ -1630,7 +1641,8 @@ window.aiErrText=err=>{const c=err?.code;
     not_enabled:'Firebase AI Logic(Gemini Developer API)이 아직 켜지지 않았어요. Firebase 콘솔 → AI Logic에서 사용 설정을 확인해 주세요.',
     key:'API 키가 Gemini 사용을 막고 있어요. 아래 오류 문구를 Claude에게 보여 주세요.',
     model:'Gemini 모델 이름을 찾지 못했어요. 아래 오류 문구를 Claude에게 보여 주세요.',
-    network:'인터넷 연결을 확인해 주세요.'}[c]||'AI 연결에 실패했어요. 아래 오류 문구를 Claude에게 보여 주세요.';
+    network:'인터넷 연결을 확인해 주세요.',
+    busy:'Gemini 서버가 바빠서 시간이 초과됐어요. 1~2분 뒤 다시 시도해 주세요. 명세서가 길면 절반씩 나눠 붙여 넣어도 돼요.'}[c]||'AI 연결에 실패했어요. 아래 오류 문구를 Claude에게 보여 주세요.';
   const raw=String(err?.message||'').slice(0,300);
   return esc(why)+(raw?`<br><small style="display:block;margin-top:8px;word-break:break-all;opacity:.75">오류: ${esc(raw)}</small>`:'')};
 // Gemini (Firebase AI Logic) — Claude의 sample과 같은 모양
@@ -1639,18 +1651,23 @@ function makeSample(){
   const modelName=window.GEMINI_MODEL||'gemini-3.8-flash';
   const toPart=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res({inlineData:{data:String(r.result).split(',')[1],mimeType:b.type||'image/jpeg'}});r.onerror=rej;r.readAsDataURL(b)});
   const wrapErr=e=>{const m=String(e?.message||e);
-    const code=/429|quota|RESOURCE_EXHAUSTED/i.test(m)?'rate_limited':/app.?check|attestation|AppCheck/i.test(m)?'app_check':/403|PERMISSION|not been used|disabled|API_NOT|SERVICE_DISABLED|has not been enabled/i.test(m)?'not_enabled':/API.?key|API_KEY|referer|referrer|blocked/i.test(m)?'key':/404|not found|unsupported model|NOT_FOUND/i.test(m)?'model':/network|Failed to fetch|offline/i.test(m)?'network':'failed';
+    const code=/429|quota|RESOURCE_EXHAUSTED/i.test(m)?'rate_limited':/app.?check|attestation|AppCheck/i.test(m)?'app_check':/403|PERMISSION|not been used|disabled|API_NOT|SERVICE_DISABLED|has not been enabled/i.test(m)?'not_enabled':/API.?key|API_KEY|referer|referrer|blocked/i.test(m)?'key':/404|not found|unsupported model|NOT_FOUND/i.test(m)?'model':/503|504|Deadline|UNAVAILABLE|overloaded|timed?\s*out|timeout/i.test(m)?'busy':/network|Failed to fetch|offline/i.test(m)?'network':'failed';
     return {code,message:m}};
   const backup='gemini-3.5-flash-lite';
   const run=async(prompt,opts={},json=false)=>{
     const parts=[prompt];for(const b of (opts.images||[]))parts.push(await toPart(b));
-    const call=async name=>{const model=getGenerativeModel(ai,{model:name,generationConfig:json?{responseMimeType:'application/json'}:{}});const r=await model.generateContent(parts);return r.response.text()};
-    try{return await call(modelName)}catch(e){
-      const w=wrapErr(e);
-      // 모델 이름이 바뀌었거나 그 모델 사용량이 다 찼으면 예비 모델로 한 번 더
-      if((w.code==='model'||w.code==='rate_limited')&&modelName!==backup){try{return await call(backup)}catch(e2){throw wrapErr(e2)}}
-      throw w;
+    const call=async name=>{const model=getGenerativeModel(ai,{model:name,generationConfig:json?{responseMimeType:'application/json'}:{}},{timeout:90000});const r=await model.generateContent(parts);return r.response.text()};
+    // 표 정리 같은 단순 작업은 빠른 모델 먼저, 그 밖에는 기본 모델 먼저
+    const order=opts.fast?[backup,modelName]:[modelName,backup];
+    let last=null;
+    for(const name of [...new Set(order)]){
+      try{return await call(name)}catch(e){
+        last=wrapErr(e);
+        // 시간 초과·서버 바쁨·모델 없음·그 모델 한도 초과면 다른 모델로 한 번 더
+        if(!['busy','model','rate_limited','failed'].includes(last.code))break;
+      }
     }
+    throw last;
   };
   const f=async(prompt,opts)=>({text:await run(prompt,opts,false)});
   f.json=async(prompt,opts)=>{const t=await run(prompt,opts,true);try{return JSON.parse(t)}catch(_){const m=t.match(/\[[\s\S]*\]/);if(m)return JSON.parse(m[0]);throw {code:'failed'}}};
