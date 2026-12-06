@@ -808,7 +808,7 @@ $('impFile').onchange=async e=>{
     drawImp();
   }catch(err){
     const c=err?.code;
-    $('impList').innerHTML=`<p class="spin">${c==='rate_limited'?'무료 사용량을 다 썼거나 너무 자주 눌렀어요. 잠시 후 다시 시도해 주세요.':c==='no_images'?'이 화면에서는 사진 읽기를 쓸 수 없어요.':'캡쳐를 읽지 못했어요. 글자가 잘 보이게 다시 캡쳐해 주세요.'}</p>`;
+    $('impList').innerHTML=`<p class="spin">${c==='no_images'?'이 화면에서는 사진 읽기를 쓸 수 없어요.':err?.message&&window.aiErrText?'캡쳐를 읽지 못했어요. '+window.aiErrText(err):'캡쳐를 읽지 못했어요. 글자가 잘 보이게 다시 캡쳐해 주세요.'}</p>`;
   }
 };
 function drawImp(){
@@ -1388,7 +1388,7 @@ ${JSON.stringify(data)}
     const at=Date.now();drawAi(text,at);
     await S.put('reports',m,{text,at}).catch(()=>{});
   }catch(err){
-    $('rAiBox').innerHTML=`<p class="sub" style="margin:0">${err?.code==='rate_limited'?'오늘 무료 사용량을 다 썼거나 너무 자주 눌렀어요. 잠시 후 다시 시도해 주세요.':'한 줄 평을 받지 못했어요. 잠시 후 다시 눌러 주세요.'}</p>`;
+    $('rAiBox').innerHTML=`<p class="sub" style="margin:0">한 줄 평을 받지 못했어요. ${window.aiErrText?window.aiErrText(err):''}</p>`;
   }
   aiBusy=false;$('rAi').disabled=false;
 };
@@ -1573,7 +1573,7 @@ ${text.slice(0,30000)}`;
       const v=await sample.json(prompt,{modelTier:'default'});
       arr=Array.isArray(v)?v:(Array.isArray(v?.items)?v.items:[]);
     }catch(err){
-      if(!arr.length){const c=err?.code;$('impList').innerHTML=`<p class="spin">${c==='rate_limited'?'무료 사용량을 다 썼거나 너무 자주 눌렀어요. 잠시 후 다시 시도해 주세요.':'내용을 정리하지 못했어요. 잠시 후 다시 시도해 주세요.'}</p>`;return}
+      if(!arr.length){$('impList').innerHTML=`<p class="spin">내용을 정리하지 못했어요. ${window.aiErrText?window.aiErrText(err):''}</p>`;return}
     }
   }
   found=toFound(arr,meths().includes('카드')?'카드':meths()[0]);
@@ -1623,16 +1623,34 @@ function makeDb(){
     doc:p=>{const [c,i]=p.split('/');return {set:d=>{setDoc(ref(c,i),d).catch(warn);return Promise.resolve()},onSnapshot:(cb,err)=>onSnapshot(ref(c,i),cb,err)}}
   };
 }
+// AI 오류를 알아보기 쉽게 (원인 + 원문 일부)
+window.aiErrText=err=>{const c=err?.code;
+  const why={rate_limited:'무료 사용량을 다 썼거나 너무 자주 눌렀어요. 잠시 후(또는 내일) 다시 시도해 주세요.',
+    app_check:'Firebase App Check가 막고 있어요. Firebase 콘솔 → App Check → API 탭 → Firebase AI Logic을 "적용 해제"로 바꿔 주세요.',
+    not_enabled:'Firebase AI Logic(Gemini Developer API)이 아직 켜지지 않았어요. Firebase 콘솔 → AI Logic에서 사용 설정을 확인해 주세요.',
+    key:'API 키가 Gemini 사용을 막고 있어요. 아래 오류 문구를 Claude에게 보여 주세요.',
+    model:'Gemini 모델 이름을 찾지 못했어요. 아래 오류 문구를 Claude에게 보여 주세요.',
+    network:'인터넷 연결을 확인해 주세요.'}[c]||'AI 연결에 실패했어요. 아래 오류 문구를 Claude에게 보여 주세요.';
+  const raw=String(err?.message||'').slice(0,300);
+  return esc(why)+(raw?`<br><small style="display:block;margin-top:8px;word-break:break-all;opacity:.75">오류: ${esc(raw)}</small>`:'')};
 // Gemini (Firebase AI Logic) — Claude의 sample과 같은 모양
 function makeSample(){
   const ai=getAI(fbApp,{backend:new GoogleAIBackend()});
   const modelName=window.GEMINI_MODEL||'gemini-3.8-flash';
   const toPart=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res({inlineData:{data:String(r.result).split(',')[1],mimeType:b.type||'image/jpeg'}});r.onerror=rej;r.readAsDataURL(b)});
-  const wrapErr=e=>{const m=String(e?.message||e);const code=/429|quota|RESOURCE_EXHAUSTED/i.test(m)?'rate_limited':/403|PERMISSION|not been used|disabled|API_NOT/i.test(m)?'not_enabled':'failed';return {code,message:m}};
+  const wrapErr=e=>{const m=String(e?.message||e);
+    const code=/429|quota|RESOURCE_EXHAUSTED/i.test(m)?'rate_limited':/app.?check|attestation|AppCheck/i.test(m)?'app_check':/403|PERMISSION|not been used|disabled|API_NOT|SERVICE_DISABLED|has not been enabled/i.test(m)?'not_enabled':/API.?key|API_KEY|referer|referrer|blocked/i.test(m)?'key':/404|not found|unsupported model|NOT_FOUND/i.test(m)?'model':/network|Failed to fetch|offline/i.test(m)?'network':'failed';
+    return {code,message:m}};
+  const backup='gemini-3.5-flash-lite';
   const run=async(prompt,opts={},json=false)=>{
-    const model=getGenerativeModel(ai,{model:modelName,generationConfig:json?{responseMimeType:'application/json'}:{}});
     const parts=[prompt];for(const b of (opts.images||[]))parts.push(await toPart(b));
-    try{const r=await model.generateContent(parts);return r.response.text()}catch(e){throw wrapErr(e)}
+    const call=async name=>{const model=getGenerativeModel(ai,{model:name,generationConfig:json?{responseMimeType:'application/json'}:{}});const r=await model.generateContent(parts);return r.response.text()};
+    try{return await call(modelName)}catch(e){
+      const w=wrapErr(e);
+      // 모델 이름이 바뀌었거나 그 모델 사용량이 다 찼으면 예비 모델로 한 번 더
+      if((w.code==='model'||w.code==='rate_limited')&&modelName!==backup){try{return await call(backup)}catch(e2){throw wrapErr(e2)}}
+      throw w;
+    }
   };
   const f=async(prompt,opts)=>({text:await run(prompt,opts,false)});
   f.json=async(prompt,opts)=>{const t=await run(prompt,opts,true);try{return JSON.parse(t)}catch(_){const m=t.match(/\[[\s\S]*\]/);if(m)return JSON.parse(m[0]);throw {code:'failed'}}};
