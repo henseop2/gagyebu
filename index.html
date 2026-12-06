@@ -63,6 +63,9 @@ body.selmode .fab{display:none}
 body.selmode #toast{bottom:150px!important}
 body.selmode{padding-bottom:170px}
 .dsel{font-size:13px;margin-left:8px}
+.impopt{background:var(--card);border-radius:14px;padding:12px;margin-bottom:10px;display:grid;gap:10px}
+.impopt .r{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.impopt .r[hidden]{display:none}.impopt .r>span{font-size:14px;color:var(--sub);min-width:4.5em}
+.impopt select,.impopt input{width:auto;flex:1;min-height:40px;padding:6px 10px;font-size:15px}
 .auto{font-size:11px;color:var(--in);margin-left:4px}
 .bar .t{height:12px;background:var(--card);border-radius:6px;overflow:hidden}.bar .t i{display:block;height:100%;background:var(--sky);border-radius:6px}
 .bar:first-child .t i{background:var(--or)}
@@ -509,6 +512,7 @@ details.adv{margin-top:14px}details.adv summary{cursor:pointer;color:var(--sub);
   <input class="amt" id="fAmt" inputmode="numeric" placeholder="0원" aria-label="금액" autocomplete="off">
   <span class="lbl">카테고리</span><div class="chips" id="chips"></div>
   <span class="lbl">결제수단</span><div class="chips" id="mchips"></div>
+  <label class="chk" id="fRfBox"><input type="checkbox" id="fRf"> 환불·취소예요 (이 카테고리 지출에서 빼요)</label>
   <div class="f2">
     <input id="fDate" type="date" aria-label="날짜">
     <input id="fMemo" placeholder="메모 (예: 이마트 장보기)" aria-label="메모" maxlength="60">
@@ -667,9 +671,9 @@ function render(){
   let html='',cur='';const W='일월화수목금토';
   rows.forEach(e=>{
     if(e.date!==cur){cur=e.date;const d=new Date(cur+'T00:00');const tot=sumOf(rows.filter(r=>r.date===cur),'out');
-      html+=`<div class="day"><span>${d.getMonth()+1}월 ${d.getDate()}일 (${W[d.getDay()]})${selMode?`<button class="linkbtn dsel" data-d="${cur}">이 날 전체</button>`:''}</span><span class="num">${tot?'−'+won(tot):''}</span></div>`}
-    const isIn=e.type==='in';const meta=[e.category,e.method,e.recur?'고정':nameOf(e.by)].filter(Boolean).map(esc).join(' · ');
-    html+=`<button class="row${selMode&&selSet.has(e.id)?' on':''}" data-id="${esc(e.id)}"${selMode?` aria-pressed="${selSet.has(e.id)}"`:''}>${selMode?'<span class="ck">✓</span>':`<span class="c">${esc(String(e.category||'').slice(0,2))}</span>`}<span class="m"><b>${esc(e.memo||e.category)}</b><small>${meta}</small></span><span class="a num ${isIn?'inc':''}">${isIn?'+':'−'}${won(+e.amount||0)}</span></button>`});
+      html+=`<div class="day"><span>${d.getMonth()+1}월 ${d.getDate()}일 (${W[d.getDay()]})${selMode?`<button class="linkbtn dsel" data-d="${cur}">이 날 전체</button>`:''}</span><span class="num">${tot>0?'−'+won(tot):tot<0?'+'+won(-tot):''}</span></div>`}
+    const isIn=e.type==='in',isRf=!isIn&&+e.amount<0;const meta=[isRf?'환불':'',e.category,e.method,e.useDate&&e.useDate!==e.date?'이용 '+(+e.useDate.slice(5,7))+'/'+(+e.useDate.slice(8)):'',e.recur?'고정':nameOf(e.by)].filter(Boolean).map(esc).join(' · ');
+    html+=`<button class="row${selMode&&selSet.has(e.id)?' on':''}" data-id="${esc(e.id)}"${selMode?` aria-pressed="${selSet.has(e.id)}"`:''}>${selMode?'<span class="ck">✓</span>':`<span class="c">${esc(String(e.category||'').slice(0,2))}</span>`}<span class="m"><b>${esc(e.memo||e.category)}</b><small>${meta}</small></span><span class="a num ${isIn||isRf?'inc':''}">${isIn||isRf?'+':'−'}${won(Math.abs(+e.amount||0))}</span></button>`});
   $('list').innerHTML=html;
   updSel();
 }
@@ -735,12 +739,13 @@ function drawF(){
   const ml=!fMeth||meths().includes(fMeth)?meths():[...meths(),fMeth];
   chipBox($('mchips'),ml,fMeth,c=>{fMeth=fMeth===c?'':c;drawF()});
 }
-$('typeSeg').onclick=e=>{const b=e.target.closest('button');if(b){fType=b.dataset.t;fCat=cats(fType)[0];drawF()}};
+$('typeSeg').onclick=e=>{const b=e.target.closest('button');if(b){fType=b.dataset.t;$('fRfBox').hidden=fType==='in';if(fType==='in')$('fRf').checked=false;fCat=cats(fType)[0];drawF()}};
 function openEntry(e){
   editing=e||null;delArm=false;$('fDel').textContent='삭제';$('fDel').hidden=!e;$('fNote').textContent='';
   $('sheetTitle').textContent=e?'내역 수정':'내역 추가';
   catTouched=false;catAuto=false;fType=e?.type==='in'?'in':'out';fCat=e?.category||cats(fType)[0];fMeth=e?e.method||'':meths()[0];drawF();
-  $('fAmt').value=e?(+e.amount).toLocaleString('ko-KR'):'';
+  $('fAmt').value=e?Math.abs(+e.amount).toLocaleString('ko-KR'):'';
+  $('fRf').checked=!!e&&e.type!=='in'&&+e.amount<0;$('fRfBox').hidden=fType==='in';
   $('fDate').value=e?.date||(today().startsWith(ym)?today():ym+'-01');
   $('fMemo').value=e?.memo||'';openS('sheet');setTimeout(()=>$('fAmt').focus(),60);
 }
@@ -748,7 +753,7 @@ $('fMemo').addEventListener('input',()=>{if(catTouched||editing)return;const g=g
 $('fSave').onclick=async()=>{
   const amount=parseAmt($('fAmt').value);if(!amount){$('fNote').textContent='금액을 입력해 주세요.';return}
   const date=$('fDate').value||today();
-  const data={...(editing||{}),type:fType,amount,category:fCat,method:fMeth,memo:$('fMemo').value.trim().slice(0,60),date,by:editing?.by??(me||''),createdAt:editing?.createdAt||Date.now()};
+  const data={...(editing||{}),type:fType,amount:fType!=='in'&&$('fRf').checked?-amount:amount,category:fCat,method:fMeth,memo:$('fMemo').value.trim().slice(0,60),date,by:editing?.by??(me||''),createdAt:editing?.createdAt||Date.now()};
   delete data.id;
   $('fSave').disabled=true;
   try{await S.put('entries',editing?.id||newId('e'),data);if(catTouched&&data.memo)learn([[data.memo,fCat]]);ym=date.slice(0,7);closeAll();render()}catch(_){$('fNote').textContent='저장하지 못했어요. 편집 권한이 있는지 확인해 주세요.'}
@@ -819,13 +824,13 @@ let found=[];
 $('impBtn').onclick=()=>{if(!sample){showBanner('캡쳐 정리를 쓰려면 Firebase AI Logic을 켜 주세요 (README 3단계 ③).');return}$('impFile').click()};
 $('impFile').onchange=async e=>{
   const files=[...e.target.files].slice(0,5);e.target.value='';if(!files.length)return;
-  found=[];impKind='capture';$('iTitle').textContent='캡쳐에서 찾은 내역';$('impSave').disabled=true;$('impList').innerHTML='<p class="spin">캡쳐를 읽는 중이에요… (10~30초)</p>';openS('isheet');
+  found=[];impKind='capture';setImpMeta('','');$('iTitle').textContent='캡쳐에서 찾은 내역';$('impSave').disabled=true;$('impList').innerHTML='<p class="spin">캡쳐를 읽는 중이에요… (10~30초)</p>';openS('isheet');
   const yr=new Date().getFullYear();
   const prompt=`첨부 이미지는 한국 카드사·은행 앱의 이용내역 캡쳐입니다. 보이는 거래를 모두 뽑아 JSON 배열 하나로만 답하세요. 다른 말은 쓰지 마세요.
 형식: [{"date":"YYYY-MM-DD","merchant":"가맹점 또는 내용","amount":숫자(원, 양수),"type":"out" 또는 "in","category":"아래 목록 중 하나"}]
 - 승인취소·취소 건과 그 원거래는 둘 다 빼세요. 할부는 이번 달 청구액이 보이면 그 금액, 아니면 결제 금액을 쓰세요.
 - 연도가 안 보이면 ${yr}년으로 쓰되, 오늘(${today()})보다 미래가 되면 ${yr-1}년으로 쓰세요.
-- 입금·환불은 type "in", 나머지는 "out".
+- 입금은 type "in", 환불·부분취소는 type "refund"(amount 양수), 나머지는 "out".
 - 지출 카테고리 목록: ${cats('out').join(', ')}
 - 수입 카테고리 목록: ${cats('in').join(', ')}
 - 거래가 하나도 안 보이면 [] 로 답하세요.`;
@@ -837,35 +842,67 @@ $('impFile').onchange=async e=>{
     found=arr.map(x=>{
       const type=x?.type==='in'?'in':'out';const list=cats(type);
       const date=/^\d{4}-\d{2}-\d{2}$/.test(String(x?.date))?String(x.date):today();
-      const amount=Math.abs(Math.round(+x?.amount||0));
+      const amount=Math.abs(Math.round(+x?.amount||0))*(x?.type==='refund'?-1:1);
       const memo=String(x?.merchant||'').slice(0,60);
-      const dup=live().some(e=>e.date===date&&+e.amount===amount);
+      const dup=live().some(e=>(e.useDate||e.date)===date&&+e.amount===amount);
       const g=guessCat(memo,type);
       return {type,date,amount,memo,learned:g?.src==='learn',category:g?g.cat:list.includes(x?.category)?x.category:list[list.length-1],method:meths().includes('카드')?'카드':meths()[0],on:!dup,dup};
-    }).filter(x=>x.amount>0);
+    }).filter(x=>x.amount!==0);
     drawImp();
   }catch(err){
     const c=err?.code;
     $('impList').innerHTML=`<p class="spin">${c==='no_images'?'이 화면에서는 사진 읽기를 쓸 수 없어요.':err?.message&&window.aiErrText?'캡쳐를 읽지 못했어요. '+window.aiErrText(err):'캡쳐를 읽지 못했어요. 글자가 잘 보이게 다시 캡쳐해 주세요.'}</p>`;
   }
 };
+// 가져오기 공통 옵션: 카드(결제수단) 한 번에, 이용일/결제일 기준
+let impCard='',impMode=(()=>{try{return localStorage.getItem('impMode')||'use'}catch(_){return 'use'}})(),impPay='';
+const CARD_RE=/(롯데|신한|삼성|현대|KB\s*국민|국민|하나|우리|NH\s*농협|농협|BC|비씨|씨티|IBK\s*기업|기업|카카오뱅크|카카오|토스|케이뱅크|SC제일|광주|전북|수협|부산|경남|대구|제주)\s*(체크)?카드/;
+function detectCard(t){const m=String(t||'').match(CARD_RE);return m?m[0].replace(/\s+/g,''):''}
+function nextPayDay(card){
+  const d=+(st.cardPay||{})[card];if(!d||!found.length)return '';
+  const last=found.map(x=>x.date).sort().pop();let m=last.slice(0,7);
+  for(let i=0;i<3;i++){const c=m+'-'+pad(Math.min(d,dim(m)));if(c>last)return c;m=addM(m,1)}
+  return '';
+}
+function setImpMeta(card,payDate){
+  impCard=card||'';impPay=/^\d{4}-\d{2}-\d{2}$/.test(payDate||'')?payDate:(impCard?nextPayDay(impCard):'');
+}
 function drawImp(){
   if(!found.length){$('impList').innerHTML='<p class="spin">거래 내역을 찾지 못했어요.</p>';$('impSave').disabled=true;return}
-  $('impList').innerHTML=found.map((x,i)=>`<label class="imp"><input type="checkbox" data-i="${i}" ${x.on?'checked':''}>
-    <span class="top"><b>${esc(x.memo||'(내용 없음)')}</b><b class="num" style="color:${x.type==='in'?'var(--in)':'inherit'}">${x.type==='in'?'+':'−'}${won(x.amount)}</b></span>
-    <span class="bot"><small class="num">${esc(x.date.slice(5).replace('-','/'))}</small><select data-s="${i}" aria-label="카테고리">${cats(x.type).map(c=>`<option ${c===x.category?'selected':''}>${esc(c)}</option>`).join('')}</select><select data-m="${i}" aria-label="결제수단">${meths().map(c=>`<option ${c===x.method?'selected':''}>${esc(c)}</option>`).join('')}</select>${x.learned?'<span class="auto">기억</span>':''}${x.dup?'<span class="dup">이미 있음?</span>':''}</span></label>`).join('');
+  const ml=[...new Set([...(impCard&&!meths().includes(impCard)?[impCard]:[]),...meths()])];
+  const opt=`<div class="impopt">
+    <div class="r"><span>결제수단</span><select id="impCardSel" aria-label="전체 결제수단"><option value="">줄마다 따로</option>${ml.map(c=>`<option value="${esc(c)}" ${c===impCard?'selected':''}>${esc(c)}${meths().includes(c)?'':' (새로 추가)'}</option>`).join('')}<option value="__new">＋ 새 카드 이름 쓰기…</option></select></div>
+    <div class="r" id="impNewRow" hidden><span></span><input id="impNewCard" placeholder="예: 롯데카드" maxlength="12"><button class="sbtn" id="impNewOk" type="button">추가</button></div>
+    <div class="r"><span>날짜</span><span class="seg" id="impModeSeg" style="min-width:0"><button type="button" data-m="use" class="${impMode==='use'?'on':''}">이용일 기준</button><button type="button" data-m="pay" class="${impMode==='pay'?'on':''}">결제일 기준</button></span></div>
+    ${impMode==='pay'?`<div class="r"><span>결제일</span><input type="date" id="impPayIn" value="${esc(impPay)}" aria-label="카드 결제일"></div><p class="note" style="margin:0">모든 거래를 결제일에 기록하고, 사용한 날은 "이용 11/20"처럼 참고로 남겨요.</p>`:''}
+  </div>`;
+  $('impList').innerHTML=opt+found.map((x,i)=>`<label class="imp"><input type="checkbox" data-i="${i}" ${x.on?'checked':''}>
+    <span class="top"><b>${esc(x.memo||'(내용 없음)')}</b><b class="num" style="color:${x.type==='in'||x.amount<0?'var(--in)':'inherit'}">${x.type==='in'||x.amount<0?'+':'−'}${won(Math.abs(x.amount))}${x.amount<0?' <small>환불</small>':''}</b></span>
+    <span class="bot"><small class="num">${esc(x.date.slice(5).replace('-','/'))}</small><select data-s="${i}" aria-label="카테고리">${cats(x.type).map(c=>`<option ${c===x.category?'selected':''}>${esc(c)}</option>`).join('')}</select><select data-m="${i}" aria-label="결제수단">${ml.map(c=>`<option ${c===x.method?'selected':''}>${esc(c)}</option>`).join('')}</select>${x.learned?'<span class="auto">기억</span>':''}${x.dup?'<span class="dup">이미 있음?</span>':''}</span></label>`).join('');
   updImp();
 }
-function updImp(){const n=found.filter(x=>x.on).length;$('impSave').disabled=!n;$('impSave').textContent=n?n+'건 저장':'선택한 내역 저장'}
-$('impList').onchange=e=>{const t=e.target;if(t.dataset.i!=null)found[t.dataset.i].on=t.checked;if(t.dataset.s!=null)found[t.dataset.s].category=t.value;if(t.dataset.m!=null)found[t.dataset.m].method=t.value;updImp()};
+function updImp(){const n=found.filter(x=>x.on).length;const bad=impMode==='pay'&&!impPay;$('impSave').disabled=!n||bad;$('impSave').textContent=bad?'결제일을 넣어 주세요':n?n+'건 저장':'선택한 내역 저장'}
+$('impList').addEventListener('click',e=>{
+  const b=e.target.closest('#impModeSeg button');
+  if(b){impMode=b.dataset.m;try{localStorage.setItem('impMode',impMode)}catch(_){}if(impMode==='pay'&&!impPay&&impCard)impPay=nextPayDay(impCard);drawImp();return}
+  if(e.target.id==='impNewOk'){const v=$('impNewCard').value.trim();if(v){impCard=v;if(impMode==='pay'&&!impPay)impPay=nextPayDay(v);drawImp()}}
+});
+$('impList').onchange=e=>{const t=e.target;
+  if(t.id==='impCardSel'){if(t.value==='__new'){$('impNewRow').hidden=false;$('impNewCard').focus();return}impCard=t.value;if(impCard){found.forEach(x=>{if(x.type!=='in')x.method=impCard});if(impMode==='pay'&&!impPay)impPay=nextPayDay(impCard)}drawImp();return}
+  if(t.id==='impPayIn'){impPay=t.value;updImp();return}
+  if(t.id==='impNewCard')return;if(t.dataset.i!=null)found[t.dataset.i].on=t.checked;if(t.dataset.s!=null)found[t.dataset.s].category=t.value;if(t.dataset.m!=null)found[t.dataset.m].method=t.value;updImp()};
 $('impSave').onclick=async()=>{
   const sel=found.filter(x=>x.on);$('impSave').disabled=true;$('impSave').textContent='저장 중…';
   const batch=newId('b'),src=impKind||'capture';
+  const payMode=impMode==='pay'&&impPay;
+  if(impCard&&!meths().includes(impCard))await S.settings({methods:[...meths(),impCard]}).catch(()=>{});
+  if(payMode&&impCard)await S.settings({cardPay:{...(st.cardPay||{}),[impCard]:+impPay.slice(8)}}).catch(()=>{});
   learn(sel.filter(x=>x.memo).map(x=>[x.memo,x.category]));
-  let k=0;for(const x of sel){k++;if(sel.length>10)$('impSave').textContent=`저장 중… ${k}/${sel.length}`;await S.put('entries',newId('e'),{type:x.type,amount:x.amount,category:x.category,method:x.method,memo:x.memo,date:x.date,by:me||'',createdAt:Date.now(),src,batch}).catch(()=>{});
+  let k=0;for(const x of sel){k++;if(sel.length>10)$('impSave').textContent=`저장 중… ${k}/${sel.length}`;await S.put('entries',newId('e'),{type:x.type,amount:x.amount,category:x.category,method:impCard&&x.type!=='in'?impCard:x.method,memo:x.memo,date:payMode&&x.type!=='in'?impPay:x.date,...(payMode&&x.type!=='in'?{useDate:x.date}:{}),by:me||'',createdAt:Date.now(),src,batch}).catch(()=>{});
     if(db)await new Promise(r=>setTimeout(r,120))}
-  if(sel[0])ym=sel[0].date.slice(0,7);closeAll();render();
-  if(sel.length){const ms=[...new Set(sel.map(x=>x.date.slice(0,7)))].sort();
+  const dOf=x=>payMode&&x.type!=='in'?impPay:x.date;
+  if(sel[0])ym=dOf(sel[0]).slice(0,7);closeAll();render();
+  if(sel.length){const ms=[...new Set(sel.map(x=>dOf(x).slice(0,7)))].sort();
     toast(`${sel.length}건 저장했어요 · ${ms.map(m=>m.slice(0,4)+'년 '+(+m.slice(5))+'월').join(', ')}`)}
 };
 
@@ -1386,7 +1423,7 @@ function renderReport(){
   const cmpRow=(x,u)=>`<div class="pay"><span class="d"><span class="tag ${u?'':'done'}">${u?'늘었어요':'줄었어요'}</span></span><span class="m">${esc(x.c)}<small>${won(x.prev)} → ${won(x.now)}${x.prev?' ('+(x.d>0?'+':'')+Math.round(x.d/x.prev*100)+'%)':''}</small></span><b class="num" style="color:${u?'var(--or)':'var(--in)'}">${delta(x.d)}</b></div>`;
   $('rCmp').innerHTML=(up.length||dn.length)?up.map(x=>cmpRow(x,true)).join('')+dn.map(x=>cmpRow(x,false)).join(''):'<p class="empty" style="padding:8px 0;text-align:left">비교할 지난달 기록이 없어요.</p>';
   // Top 5, 자주 간 곳
-  const top=[...S0.outs].filter(e=>!e.recur&&e.category!=='저축').sort((a,b)=>(+b.amount)-(+a.amount)).slice(0,5);
+  const top=[...S0.outs].filter(e=>!e.recur&&e.category!=='저축'&&+e.amount>0).sort((a,b)=>(+b.amount)-(+a.amount)).slice(0,5);
   $('rTop').innerHTML=top.length?top.map((e,i)=>`<div class="pay"><span class="d num">${i+1}</span><span class="m">${esc(e.memo||e.category)}<small>${esc(ymd(e.date).slice(5))} · ${esc(e.category||'')}</small></span><b class="num">${won(+e.amount)}</b></div>`).join(''):'<p class="empty" style="padding:8px 0;text-align:left">지출 기록이 없어요.</p>';
   const fq={};S0.outs.filter(e=>!e.recur&&e.memo).forEach(e=>{const k=normKey(e.memo)||e.memo;fq[k]=fq[k]||{n:0,s:0,l:e.memo};fq[k].n++;fq[k].s+=+e.amount||0});
   const fr=Object.values(fq).filter(x=>x.n>1).sort((a,b)=>b.n-a.n||b.s-a.s).slice(0,5);
@@ -1504,7 +1541,7 @@ async function readSheetFile(file){
   return XLSX.read(buf,{type:'array',cellDates:false,raw:false});
 }
 async function importSheet(file){
-  found=[];impKind='excel';$('impSave').disabled=true;$('iTitle').textContent='엑셀에서 찾은 내역';
+  found=[];impKind='excel';setImpMeta(detectCard(file.name),'');$('impSave').disabled=true;$('iTitle').textContent='엑셀에서 찾은 내역';
   $('impList').innerHTML='<p class="spin">파일을 읽는 중이에요…</p>';openS('isheet');
   let wb;
   try{wb=await readSheetFile(file)}catch(e){
@@ -1521,16 +1558,20 @@ async function importSheet(file){
     if(ci>=0&&/취소/.test(String(row[ci]||'')))continue;
     let type='out',amount=null;
     if(bank){const o=parseNum(row[oi]),n=parseNum(row[ii]);if(o&&o>0){amount=o}else if(n&&n>0){amount=n;type='in'}}
-    else{amount=parseNum(row[ai]);if(amount!=null&&amount<0){continue}}
-    if(!amount||amount<=0)continue;
+    else{amount=parseNum(row[ai])}
+    if(!amount)continue;
     if(/승인\s*취소|취소\s*승인|매출\s*취소/.test(line))continue;
     const memo=String(mi>=0?row[mi]:'').replace(/\s+/g,' ').trim().slice(0,60);
     const g=guessCat(memo,type),cl=cats(type);
+    if(amount<0&&type==='out'){const gg=guessCat(memo,'out');found.push({type:'out',date,amount:Math.round(amount),memo,learned:gg?.src==='learn',category:gg?gg.cat:(cats('out').includes('기타')?'기타':cats('out')[cats('out').length-1]),method:meths().includes('카드')?'카드':meths()[0],on:true,dup:false});continue}
     found.push({type,date,amount:Math.round(amount),memo,learned:g?.src==='learn',category:g?g.cat:(type==='in'?cl[cl.length-1]:(cl.includes('기타')?'기타':cl[cl.length-1])),
       method:bank?(meths().includes('계좌이체')?'계좌이체':meths()[0]):(meths().includes('카드')?'카드':meths()[0]),on:true,dup:false});
   }
+  // 같은 가게에서 같은 금액을 결제했다가 전액 취소한 짝은 둘 다 빼기
+  for(const r of found.filter(x=>x.amount<0)){const i=found.findIndex(x=>x.amount===-r.amount&&x.memo===r.memo&&x.date<=r.date);if(i>=0){found[i].amount=0;r.amount=0}}
+  found=found.filter(x=>x.amount!==0);
   // 같은 날·같은 금액이 이미 있으면 체크 빼기 (같은 날 같은 금액 여러 건이면 그 수만큼만)
-  const cnt={};list.forEach(e=>{const k=e.date+'|'+(+e.amount);cnt[k]=(cnt[k]||0)+1});
+  const cnt={};list.forEach(e=>{const k=(e.useDate||e.date)+'|'+(+e.amount);cnt[k]=(cnt[k]||0)+1});
   found.sort((a,b)=>a.date.localeCompare(b.date));
   for(const x of found){const k=x.date+'|'+x.amount;if(cnt[k]>0){cnt[k]--;x.dup=true;x.on=false}}
   const months=[...new Set(found.map(x=>x.date.slice(0,7)))];
@@ -1646,19 +1687,22 @@ $('bxList').onclick=async e=>{
 };
 // ---------- 붙여넣기 가져오기 (결제 문자 · 보안메일 명세서 내용) ----------
 function markDups(){
-  const cnt={};live().forEach(e=>{const k=e.date+'|'+(+e.amount);cnt[k]=(cnt[k]||0)+1});
+  const cnt={};live().forEach(e=>{const k=(e.useDate||e.date)+'|'+(+e.amount);cnt[k]=(cnt[k]||0)+1});
   found.sort((a,b)=>a.date.localeCompare(b.date));
   for(const x of found){const k=x.date+'|'+x.amount;if(cnt[k]>0){cnt[k]--;x.dup=true;x.on=false}}
 }
 function toFound(arr,defMethod){
   return arr.map(x=>{
+    const rf=x?.type==='refund';
     const type=x?.type==='in'?'in':'out',list=cats(type);
     const date=/^\d{4}-\d{2}-\d{2}$/.test(String(x?.date))?String(x.date):today();
     const amount=Math.abs(Math.round(+x?.amount||0)),memo=String(x?.merchant||'').replace(/\s+/g,' ').trim().slice(0,60);
     const g=guessCat(memo,type);
     const meth=meths().includes(x?.method)?x.method:defMethod;
-    return {type,date,amount,memo,learned:g?.src==='learn',category:g?g.cat:list.includes(x?.category)?x.category:list[list.length-1],method:meth,on:true,dup:false};
-  }).filter(x=>x.amount>0);
+    const out={type,date,amount,memo,learned:g?.src==='learn',category:g?g.cat:list.includes(x?.category)?x.category:list[list.length-1],method:meth,on:true,dup:false};
+    if(rf)out.amount=-amount;
+    return out;
+  }).filter(x=>x.amount!==0);
 }
 // 짧은 결제 문자는 AI 없이 바로 읽어요
 function parseSms(text){
@@ -1696,7 +1740,7 @@ $('tGo').onclick=async()=>{
     if(!arr.length)arr=parseSms(text);
     if(!arr.length){$('tNote').textContent='내용을 정리하지 못했어요. AI 정리를 쓰려면 Gemini(AI Logic) 설정이 필요해요.';return}
   }
-  found=[];impKind='paste';$('iTitle').textContent='붙여넣은 내용에서 찾은 내역';$('impSave').disabled=true;
+  found=[];impKind='paste';setImpMeta(detectCard(text),'');$('iTitle').textContent='붙여넣은 내용에서 찾은 내역';$('impSave').disabled=true;
   $('tsheet').classList.remove('open');openS('isheet');
   if(useAI&&sample){
     $('impList').innerHTML='<p class="spin">내용을 정리하는 중이에요… (10~30초)</p>';
@@ -1707,18 +1751,19 @@ $('tGo').onclick=async()=>{
     for(const l of lines){if((cur+l).length>4000&&cur){pieces.push(cur);cur=''}cur+=l+'\n'}
     if(cur)pieces.push(cur);
     if(!pieces.length)pieces.push(text.slice(0,4000));
-    const mk=piece=>`아래는 한국 카드사·은행의 결제 문자, 알림, 또는 카드 이용대금명세서 내용을 복사한 글입니다. 실제 결제·입출금 거래만 뽑아 JSON 배열 하나로만 답하세요. 다른 말은 쓰지 마세요.
-형식: [{"date":"YYYY-MM-DD","merchant":"가맹점 또는 내용","amount":숫자(원, 양수),"type":"out" 또는 "in","category":"아래 목록 중 하나","method":"카드" 또는 "계좌이체" 또는 "현금"}]
+    const mk=piece=>`아래는 한국 카드사·은행의 결제 문자, 알림, 또는 카드 이용대금명세서 내용을 복사한 글입니다. 실제 결제·입출금 거래만 뽑아 JSON 객체 하나로만 답하세요. 다른 말은 쓰지 마세요.
+형식: {"card":"카드사 이름(예: 롯데카드, 보이지 않으면 빈 문자열)","payDate":"이 명세서의 카드 결제일 YYYY-MM-DD(보이지 않으면 빈 문자열)","items":[{"date":"YYYY-MM-DD","merchant":"가맹점 또는 내용","amount":숫자(원, 양수),"type":"out" 또는 "in" 또는 "refund","category":"아래 목록 중 하나","method":"카드" 또는 "계좌이체" 또는 "현금"}]}
 규칙:
 - 이용일(결제한 날)을 date로 쓰세요. 결제예정일·청구일이 아니에요.
-- 승인취소·매출취소 건과 그 원거래는 둘 다 빼세요.
+- 승인취소·매출취소 건이 같은 글 안의 원거래와 금액이 같으면 둘 다 빼세요.
+- 환불·부분취소·원거래가 이 글에 없는 취소(명세서에 마이너스 금액으로 나오는 건 등)는 빼지 말고 type "refund"로 넣으세요. amount는 양수, merchant는 가맹점, category는 원래 구매에 맞는 지출 카테고리.
 - 할부는 1회차(첫 달)만 넣고, 금액은 할부 원금 전체(이용금액)로 쓰세요. 2회차 이후 할부는 빼세요.
 - 합계·소계·결제하실 금액·포인트·한도·누적 금액·잔액 같은 요약 숫자는 거래가 아니니 빼세요. 연회비·이자·수수료처럼 실제로 청구된 항목은 넣으세요.
 - 해외 결제는 원화 금액을 쓰세요.
 - 연도가 안 보이면 ${yr}년으로 쓰되, 오늘(${today()})보다 미래가 되면 ${yr-1}년으로 쓰세요.
 - 지출 카테고리 목록: ${cats('out').join(', ')}
 - 수입 카테고리 목록: ${cats('in').join(', ')}
-- 거래가 하나도 없으면 [] 로 답하세요.
+- 거래가 하나도 없으면 items를 [] 로 답하세요.
 
 ---복사한 내용---
 ${piece}`;
@@ -1728,6 +1773,7 @@ ${piece}`;
       try{
         const v=await sample.json(mk(pieces[i]),{modelTier:'quick',fast:true});
         got.push(...(Array.isArray(v)?v:(Array.isArray(v?.items)?v.items:[])));
+        if(v&&!Array.isArray(v)){const c=detectCard(v.card)||String(v.card||'').replace(/\s+/g,'').slice(0,12);if(c&&!impCard)impCard=c;let pd=String(v.payDate||'');if(/^\d{4}-\d{2}-\d{2}$/.test(pd)){if(!text.includes(pd.slice(0,4)))pd=(()=>{const y=new Date().getFullYear();let n=y+pd.slice(4);const lim=addM(today().slice(0,7),2);if(n.slice(0,7)>lim)n=(y-1)+pd.slice(4);return n})();if(!impPay)impPay=pd}}
       }catch(err){lastErr=err;if(err?.code==='rate_limited')break}
     }
     if(got.length)arr=got;
@@ -1737,6 +1783,7 @@ ${piece}`;
   // 붙여 넣은 글에 그 연도가 적혀 있지 않으면 AI가 추측한 연도 대신 올해(미래면 작년)로
   arr.forEach(x=>{const d=String(x?.date||'');if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&!text.includes(d.slice(0,4))){x.date=fixYear(d)}});
   found=toFound(arr,meths().includes('카드')?'카드':meths()[0]);
+  if(impCard){found.forEach(x=>{if(x.type!=='in')x.method=impCard});if(!impPay)impPay=nextPayDay(impCard)}
   markDups();
   $('iTitle').textContent=`붙여넣은 내용에서 찾은 내역 ${found.length}건`;
   drawImp();
@@ -1838,7 +1885,7 @@ function subscribeAll(){
   db.collection('acctx').onSnapshot(s=>{atx=docsOf(s);gotX=true;applyRecurring();render()},()=>{gotX=true});
   db.collection('loans').onSnapshot(s=>{loans=docsOf(s);gotL=true;applyRecurring();render()},()=>{gotL=true});
   db.collection('recurring').onSnapshot(s=>{recurs=docsOf(s);gotR=true;applyRecurring();render()},()=>{gotR=true});
-  db.doc('settings/main').onSnapshot(s=>{const v=s?.data?.();if(v)st={budget:+v.budget||0,cats:v.cats||null,methods:v.methods||null,rules:v.rules||{}};render()},()=>{});
+  db.doc('settings/main').onSnapshot(s=>{const v=s?.data?.();if(v)st={budget:+v.budget||0,cats:v.cats||null,methods:v.methods||null,rules:v.rules||{},cardPay:v.cardPay||{}};render()},()=>{});
 }
 async function startApp(){
   $('setup').classList.remove('show');$('appRoot').hidden=false;render();
