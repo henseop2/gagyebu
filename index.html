@@ -395,6 +395,9 @@ details.adv{margin-top:14px}details.adv summary{cursor:pointer;color:var(--sub);
   <span class="lbl">매달 자동으로 넣는 돈 (선택)</span>
   <div class="g2"><input id="afAuto" inputmode="numeric" placeholder="예: 100,000" aria-label="매달 넣는 금액"><select id="afDay" aria-label="입금일"></select></div>
   <label class="chk"><input type="checkbox" id="afLedger"> 매달 넣는 돈을 가계부 지출('저축')에도 기록</label>
+  <span class="lbl">이 통장에서 빠지는 카드값 (선택)</span>
+  <div class="chips" id="afCards"></div>
+  <p class="note" id="afCardNote">카드를 고르면, 가계부에 그 카드 내역을 <b>결제일 기준</b>으로 넣었을 때 결제일에 그 합계만큼 이 통장에서 자동으로 빠져요.</p>
   <div class="acts"><button class="btn ghost" data-close>취소</button><button class="btn" id="afSave">저장</button></div>
   <p class="note" id="afNote"></p>
 </div></div>
@@ -581,7 +584,7 @@ const showBanner=t=>{$('banner').textContent=t;$('banner').classList.add('show')
 
 let ym=today().slice(0,7), entries=[], recurs=[], loans=[], accts=[], atx=[], assets=[], reports=[], st={budget:0,cats:null,methods:null,rules:{}};
 let catSel='', filt='all', q='', names={}, me=null, db=null, user=null, sample=null;
-let gotE=false, gotR=false, gotL=false, gotA=false, gotX=false;
+let gotE=false, gotR=false, gotL=false, gotA=false, gotX=false, gotS=false;
 const tried=new Set();
 const cats=t=>st.cats?.[t]?.length?st.cats[t]:DEF[t];
 const meths=()=>st.methods?.length?st.methods:DEF.m;
@@ -877,7 +880,7 @@ function drawImp(){
     <div class="r"><span>결제수단</span><select id="impCardSel" aria-label="전체 결제수단"><option value="">줄마다 따로</option>${ml.map(c=>`<option value="${esc(c)}" ${c===impCard?'selected':''}>${esc(c)}${meths().includes(c)?'':' (새로 추가)'}</option>`).join('')}<option value="__new">＋ 새 카드 이름 쓰기…</option></select></div>
     <div class="r" id="impNewRow" hidden><span></span><input id="impNewCard" placeholder="예: 롯데카드" maxlength="12"><button class="sbtn" id="impNewOk" type="button">추가</button></div>
     <div class="r"><span>날짜</span><span class="seg" id="impModeSeg" style="min-width:0"><button type="button" data-m="use" class="${impMode==='use'?'on':''}">이용일 기준</button><button type="button" data-m="pay" class="${impMode==='pay'?'on':''}">결제일 기준</button></span></div>
-    ${impMode==='pay'?`<div class="r"><span>결제일</span><input type="date" id="impPayIn" value="${esc(impPay)}" aria-label="카드 결제일"></div><p class="note" style="margin:0">모든 거래를 결제일에 기록하고, 사용한 날은 "이용 11/20"처럼 참고로 남겨요.</p>`:''}
+    ${impMode==='pay'?`<div class="r"><span>결제일</span><input type="date" id="impPayIn" value="${esc(impPay)}" aria-label="카드 결제일"></div><p class="note" style="margin:0">모든 거래를 결제일에 기록하고, 사용한 날은 "이용 11/20"처럼 참고로 남겨요.${impCard&&!(st.cardAcct||{})[impCard]?' 이 카드값이 빠지는 통장은 자산 탭 → 통장 수정에서 정할 수 있어요.':impCard&&(st.cardAcct||{})[impCard]?` 결제일에 "${esc(accts.find(a=>a.id===st.cardAcct[impCard])?.name||'')}"에서 자동으로 빠져요.`:''}</p>`:''}
   </div>`;
   $('impList').innerHTML=opt+found.map((x,i)=>`<label class="imp"><input type="checkbox" data-i="${i}" ${x.on?'checked':''}>
     <span class="top"><b>${esc(x.memo||'(내용 없음)')}</b><b class="num" style="color:${x.type==='in'||x.amount<0?'var(--in)':'inherit'}">${x.type==='in'||x.amount<0?'+':'−'}${won(Math.abs(x.amount))}${x.amount<0?' <small>환불</small>':''}</b></span>
@@ -1174,7 +1177,37 @@ window.addEventListener('hashchange',()=>setView(hv()));
 setView(hv());
 
 // ---------- 모으는 통장 ----------
+// 카드 결제일에 연결 통장에서 카드값 자동 출금 (결제일 기준으로 넣은 그 카드 내역 합계)
+const billKey=c=>c.replace(/[^가-힣A-Za-z0-9]/g,'');
+function cardBills(){
+  const ca=st.cardAcct||{},cp=st.cardPay||{},out={};
+  for(const [c,aid] of Object.entries(ca)){
+    if(!accts.some(a=>a.id===aid))continue;
+    const sums={};
+    for(const e of live()){if(e.type==='in'||e.method!==c)continue;
+      if(!(e.useDate||(cp[c]&&+String(e.date).slice(8)===+cp[c])))continue;
+      sums[e.date]=(sums[e.date]||0)+(+e.amount||0)}
+    for(const [d,v] of Object.entries(sums)){const amt=Math.round(v);if(amt>0)out['cb_'+billKey(c)+'_'+d]={acct:aid,card:c,date:d,amount:amt}}
+  }
+  return out;
+}
+const billTried={};
+function applyCardBills(){
+  if(!gotE||!gotA||!gotX||!gotS)return;
+  const want=cardBills(),now=today();
+  for(const [id,b] of Object.entries(want)){
+    if(b.date>now)continue;
+    const ex=atx.find(t=>t.id===id);
+    if(ex&&ex.hidden)continue;
+    if(ex&&+ex.amount===b.amount&&ex.acct===b.acct)continue;
+    const sig=b.acct+'|'+b.amount;if(billTried[id]===sig)continue;billTried[id]=sig;
+    S.put('acctx',id,{acct:b.acct,type:'out',amount:b.amount,date:b.date,memo:b.card+' 카드값',auto:true,cardBill:b.card,by:'',createdAt:ex?.createdAt||Date.now()}).catch(()=>{});
+  }
+  for(const t of atx){if(!t.cardBill||t.hidden)continue;const w=want[t.id];
+    if((!w||w.date>now)&&billTried[t.id]!=='del'){billTried[t.id]='del';S.del('acctx',t.id).catch(()=>{})}}
+}
 function applyAccounts(){
+  applyCardBills();
   if(!gotA||!gotX)return;
   const now=today(),cur=now.slice(0,7);
   for(const A of accts){
@@ -1220,6 +1253,7 @@ function renderAccts(){
       <span class="h"><b>${esc(A.name)}</b><small>${esc(A.bank||'')}</small></span>
       <p class="b num">${won(c.bal)}</p>
       ${goal?`<span class="prog" style="display:block"><i style="width:${p.toFixed(1)}%"></i></span><span class="sub">목표 ${won(goal)}의 ${p.toFixed(0)}%${c.bal>=goal?' · 달성 🎉':' · '+won(goal-c.bal)+' 남음'}</span>`:''}
+      ${Object.entries(st.cardAcct||{}).some(([c,a])=>a===A.id)?`<span class="sub" style="display:block;margin-top:6px">💳 카드값 출금: ${esc(Object.entries(st.cardAcct||{}).filter(([c,a])=>a===A.id).map(([c])=>c).join(', '))}</span>`:''}
       <span class="kv"><div><span>매달 자동</span><b class="num">${+A.auto>0?won(+A.auto)+' · '+A.day+'일':'없음'}</b></div><div><span>최근</span><b class="num">${last?esc(String(last.date).slice(5).replace('-','/'))+' '+(last.type==='in'?'+':'−')+won(+last.amount||0):'-'}</b></div></span>
     </button>`}).join(''):'<p class="empty">경조사 통장, 비상금 통장처럼 따로 모으는 통장을 추가해 보세요.</p>';
   const rec=sortTx(liveTx().filter(t=>accts.some(a=>a.id===t.acct))).slice(0,12);
@@ -1236,10 +1270,13 @@ function drawAcc(){
   $('aBal').textContent=won(c.bal);
   $('aGoalBox').hidden=!goal;
   if(goal){const p=Math.min(100,c.bal/goal*100);$('aProg').style.width=p.toFixed(1)+'%';$('aProgTxt').textContent=`목표 ${won(goal)}의 ${p.toFixed(1)}%${c.bal>=goal?' · 달성!':' · '+won(goal-c.bal)+' 남음'}${+A.auto>0&&c.bal<goal?' · 지금 속도면 약 '+Math.ceil((goal-c.bal)/+A.auto)+'개월':''}`}
-  const kv=[['처음 잔액',won(+A.opening||0)],['넣은 돈 합계',won(c.inn)],['꺼낸 돈 합계',won(c.out)],['매달 자동',+A.auto>0?won(+A.auto)+' ('+A.day+'일)':'없음']];
+  const myCards=Object.entries(st.cardAcct||{}).filter(([c,a])=>a===A.id).map(([c])=>c);
+  const kv=[...(myCards.length?[['카드값 출금',myCards.join(', ')]]:[]),['처음 잔액',won(+A.opening||0)],['넣은 돈 합계',won(c.inn)],['꺼낸 돈 합계',won(c.out)],['매달 자동',+A.auto>0?won(+A.auto)+' ('+A.day+'일)':'없음']];
   $('aKv').innerHTML=kv.map(([a,b])=>`<div><span>${esc(a)}</span><b class="num">${esc(b)}</b></div>`).join('');
   const tx=sortTx(c.tx);
-  $('aTx').innerHTML=tx.length?tx.map(t=>txRow(t,false)).join(''):'<p class="empty" style="padding:8px 0;text-align:left">아직 기록이 없어요. 넣기·꺼내기로 적어 보세요.</p>';
+  const up=Object.values(cardBills()).filter(b=>b.acct===A.id&&b.date>today()).sort((a,b)=>a.date.localeCompare(b.date));
+  const upHtml=up.map(b=>`<div class="tx" style="opacity:.65;cursor:default"><span class="d num">${esc(b.date.slice(5).replace('-','/'))}</span><span class="m">${esc(b.card)} 카드값<small>예정 · 결제일에 자동으로 빠져요</small></span><span class="a num">−${won(b.amount)}</span></div>`).join('');
+  $('aTx').innerHTML=upHtml+(tx.length?tx.map(t=>txRow(t,false)).join(''):(up.length?'':'<p class="empty" style="padding:8px 0;text-align:left">아직 기록이 없어요. 넣기·꺼내기로 적어 보세요.</p>'));
 }
 $('accList').onclick=e=>{const b=e.target.closest('.loan');if(b){const A=accts.find(a=>a.id===b.dataset.a);if(A)openAcc(A)}};
 $('aEdit').onclick=()=>{closeAll();openAccForm(aCur)};
@@ -1292,8 +1329,18 @@ function openAccForm(A){
   const f=n=>n?(+n).toLocaleString('ko-KR'):'';
   $('afOpen').value=f(A?.opening);$('afGoal').value=f(A?.goal);$('afAuto').value=f(A?.auto);$('afDay').value=A?.day||25;
   $('afLedger').checked=A?recurs.some(r=>r.id==='acct_'+A.id):false;
+  afCardSel=new Set(Object.entries(st.cardAcct||{}).filter(([c,a])=>A&&a===A.id).map(([c])=>c));drawAfCards();
   openS('afsheet');
 }
+let afCardSel=new Set();
+const cardList=()=>meths().filter(m=>!/^(현금|계좌이체|이체|카드)$/.test(m));
+function drawAfCards(){
+  const cl=cardList(),cp=st.cardPay||{},ca=st.cardAcct||{};
+  $('afCards').innerHTML=cl.length?cl.map(c=>{const other=ca[c]&&ca[c]!==afEdit?.id?accts.find(a=>a.id===ca[c]):null;
+    return `<button type="button" data-cd="${esc(c)}" class="${afCardSel.has(c)?'on':''}">${esc(c)}${cp[c]?` · ${cp[c]}일`:''}${other&&!afCardSel.has(c)?` <small>(${esc(other.name)})</small>`:''}</button>`}).join('')
+    :'<p class="note" style="margin:0">아직 카드가 없어요. 카드 명세서를 가져오거나 ⚙ → 결제수단에서 "삼성카드"처럼 카드 이름을 추가해 주세요.</p>';
+}
+$('afCards').onclick=e=>{const b=e.target.closest('[data-cd]');if(!b)return;const c=b.dataset.cd;afCardSel.has(c)?afCardSel.delete(c):afCardSel.add(c);drawAfCards()};
 $('addAcc').onclick=()=>openAccForm();
 $('afSave').onclick=async()=>{
   const name=$('afName').value.trim();if(!name){$('afNote').textContent='통장 이름을 적어 주세요.';return}
@@ -1304,6 +1351,10 @@ $('afSave').onclick=async()=>{
   $('afSave').disabled=true;
   try{
     await S.put('accounts',id,data);
+    // 카드값 출금 통장 연결 저장 (다른 통장에 연결돼 있던 카드는 이 통장으로 옮겨져요)
+    const ca={...(st.cardAcct||{})};let chg=false;
+    for(const c of cardList()){if(afCardSel.has(c)){if(ca[c]!==id){ca[c]=id;chg=true}}else if(ca[c]===id){delete ca[c];chg=true}}
+    if(chg)await S.settings({cardAcct:ca}).catch(()=>{});
     const rid='acct_'+id,ex=recurs.find(r=>r.id===rid);
     if($('afLedger').checked&&auto>0)await S.put('recurring',rid,{name:name+' 저축',amount:auto,day,category:'저축',method:'계좌이체',start:ex?.start||firstStart(day),by:'',acct:id});
     else if(ex)await S.del('recurring',rid);
@@ -1841,13 +1892,13 @@ function makeDb(){
 }
 // AI 오류를 알아보기 쉽게 (원인 + 원문 일부)
 window.aiErrText=err=>{const c=err?.code;
-  const why={rate_limited:'무료 사용량을 다 썼거나 너무 자주 눌렀어요. 잠시 후(또는 내일) 다시 시도해 주세요.',
+  const why={rate_limited:'짧은 시간에 너무 많이 썼거나 무료 사용량을 다 썼어요. 1~2분 뒤(계속 그러면 내일 오후) 다시 시도해 주세요.',
     app_check:'Firebase App Check가 막고 있어요. Firebase 콘솔 → App Check → API 탭 → Firebase AI Logic을 "적용 해제"로 바꿔 주세요.',
     not_enabled:'Firebase AI Logic(Gemini Developer API)이 아직 켜지지 않았어요. Firebase 콘솔 → AI Logic에서 사용 설정을 확인해 주세요.',
     key:'API 키가 Gemini 사용을 막고 있어요. 아래 오류 문구를 Claude에게 보여 주세요.',
     model:'Gemini 모델 이름을 찾지 못했어요. 아래 오류 문구를 Claude에게 보여 주세요.',
     network:'인터넷 연결을 확인해 주세요.',
-    busy:'Gemini 서버가 바빠서 시간이 초과됐어요. 1~2분 뒤 다시 시도해 주세요. 명세서가 길면 절반씩 나눠 붙여 넣어도 돼요.'}[c]||'AI 연결에 실패했어요. 아래 오류 문구를 Claude에게 보여 주세요.';
+    busy:'지금 Gemini 서버가 붐벼요(무료 사용자는 붐빌 때 잠시 밀려나요). 자동으로 몇 번 다시 해 봤는데 안 됐어요. 몇 분 뒤 다시 눌러 주세요. 엑셀·짧은 문자 붙여넣기는 AI 없이 바로 돼요.'}[c]||'AI 연결에 실패했어요. 아래 오류 문구를 Claude에게 보여 주세요.';
   const raw=String(err?.message||'').slice(0,300);
   return esc(why)+(raw?`<br><small style="display:block;margin-top:8px;word-break:break-all;opacity:.75">오류: ${esc(raw)}</small>`:'')};
 // Gemini (Firebase AI Logic) — Claude의 sample과 같은 모양
@@ -1856,7 +1907,7 @@ function makeSample(){
   const modelName=window.GEMINI_MODEL||'gemini-3.8-flash';
   const toPart=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res({inlineData:{data:String(r.result).split(',')[1],mimeType:b.type||'image/jpeg'}});r.onerror=rej;r.readAsDataURL(b)});
   const wrapErr=e=>{const m=String(e?.message||e);
-    const code=/429|quota|RESOURCE_EXHAUSTED/i.test(m)?'rate_limited':/app.?check|attestation|AppCheck/i.test(m)?'app_check':/403|PERMISSION|not been used|disabled|API_NOT|SERVICE_DISABLED|has not been enabled/i.test(m)?'not_enabled':/API.?key|API_KEY|referer|referrer|blocked/i.test(m)?'key':/404|not found|unsupported model|NOT_FOUND/i.test(m)?'model':/503|504|Deadline|UNAVAILABLE|overloaded|timed?\s*out|timeout/i.test(m)?'busy':/network|Failed to fetch|offline/i.test(m)?'network':'failed';
+    const code=/overload|OVERLOADED|UNAVAILABLE|503|504|Deadline|timed?\s*out|timeout/i.test(m)?'busy':/429|quota|RESOURCE_EXHAUSTED/i.test(m)?'rate_limited':/app.?check|attestation|AppCheck/i.test(m)?'app_check':/403|PERMISSION|not been used|disabled|API_NOT|SERVICE_DISABLED|has not been enabled/i.test(m)?'not_enabled':/API.?key|API_KEY|referer|referrer|blocked/i.test(m)?'key':/404|not found|unsupported model|NOT_FOUND/i.test(m)?'model':/503|504|Deadline|UNAVAILABLE|overloaded|timed?\s*out|timeout/i.test(m)?'busy':/network|Failed to fetch|offline/i.test(m)?'network':'failed';
     return {code,message:m}};
   const backup='gemini-3.5-flash-lite';
   const run=async(prompt,opts={},json=false)=>{
@@ -1864,12 +1915,16 @@ function makeSample(){
     const call=async name=>{const model=getGenerativeModel(ai,{model:name,generationConfig:json?{responseMimeType:'application/json'}:{}},{timeout:90000});const r=await model.generateContent(parts);return r.response.text()};
     // 표 정리 같은 단순 작업은 빠른 모델 먼저, 그 밖에는 기본 모델 먼저
     const order=opts.fast?[backup,modelName]:[modelName,backup];
-    let last=null;
-    for(const name of [...new Set(order)]){
+    let last=null;const names=[...new Set(order)];
+    // 서버가 붐비면 잠깐 쉬었다가 두 모델을 번갈아 몇 번 더 시도해요
+    const waits=[0,0,3000,8000];
+    for(let i=0;i<waits.length;i++){
+      if(waits[i]){if(opts.onWait)opts.onWait(i);await new Promise(r=>setTimeout(r,waits[i]))}
+      const name=names[i%names.length];
       try{return await call(name)}catch(e){
         last=wrapErr(e);
-        // 시간 초과·서버 바쁨·모델 없음·그 모델 한도 초과면 다른 모델로 한 번 더
         if(!['busy','model','rate_limited','failed'].includes(last.code))break;
+        if(last.code==='model'&&i>=names.length-1)break;
       }
     }
     throw last;
@@ -1889,7 +1944,7 @@ function subscribeAll(){
   db.collection('acctx').onSnapshot(s=>{atx=docsOf(s);gotX=true;applyRecurring();render()},()=>{gotX=true});
   db.collection('loans').onSnapshot(s=>{loans=docsOf(s);gotL=true;applyRecurring();render()},()=>{gotL=true});
   db.collection('recurring').onSnapshot(s=>{recurs=docsOf(s);gotR=true;applyRecurring();render()},()=>{gotR=true});
-  db.doc('settings/main').onSnapshot(s=>{const v=s?.data?.();if(v)st={budget:+v.budget||0,cats:v.cats||null,methods:v.methods||null,rules:v.rules||{},cardPay:v.cardPay||{}};render()},()=>{});
+  db.doc('settings/main').onSnapshot(s=>{const v=s?.data?.();if(v)st={budget:+v.budget||0,cats:v.cats||null,methods:v.methods||null,rules:v.rules||{},cardPay:v.cardPay||{},cardAcct:v.cardAcct||{}};gotS=true;applyRecurring();render()},()=>{});
 }
 async function startApp(){
   $('setup').classList.remove('show');$('appRoot').hidden=false;render();
